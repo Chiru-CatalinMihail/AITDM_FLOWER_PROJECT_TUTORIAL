@@ -7,7 +7,8 @@ as the third axis.
 
 Writes docs/images/strategy_trajectories_{absolute,relative}[_<base>].png and
 outputs/strategy_trajectories/projection_<base>.json (the input of
-experiments/strategy_trajectories_explorer.py, the interactive version).
+experiments/strategy_trajectories_explorer.py, the interactive version). The
+figures use PC1 and PC2; the JSON keeps PC3 too, for the explorer's 3D view.
 
 Every curve is the mean over the seeds, taken in weight space (the seeds share
 the initial model, see --init-seed). Dark: real runs. Light, same hue: the
@@ -38,6 +39,8 @@ import torch  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STRATEGIES = ["fedavg", "fedprox", "fedavgm", "fedadam", "fedyogi"]
+# components kept in projection_<base>.json (the PNGs plot the first 2)
+N_PC = 3
 LABELS = {"fedavg": "FedAvg", "fedprox": "FedProx", "fedavgm": "FedAvgM",
           "fedadam": "FedAdam", "fedyogi": "FedYogi"}
 # (dark, light) pairs from matplotlib's tab20
@@ -158,7 +161,7 @@ def main() -> None:
 
     # --- absolute ---------------------------------------------------------
     blocks = [real[s] for s in STRATEGIES] + [cf[c] for c in cf_names]
-    proj, expl = pca(blocks, 2, center=True)
+    proj, expl = pca(blocks, N_PC, center=True)
     p_real = dict(zip(STRATEGIES, proj[:len(STRATEGIES)]))
     p_cf = dict(zip(cf_names, proj[len(STRATEGIES):]))
     figure(p_real, p_cf, rounds, expl,
@@ -174,8 +177,8 @@ def main() -> None:
     rel_cf = {c: cf[c] - ref for c in cf_names}
     others = [s for s in STRATEGIES if s != base]
     proj, expl = pca([rel_real[s] for s in others] + [rel_cf[c] for c in cf_names],
-                     2, center=False)  # origin = the base
-    r_real = {base: np.zeros((len(rounds), 2), np.float32),
+                     N_PC, center=False)  # origin = the base
+    r_real = {base: np.zeros((len(rounds), N_PC), np.float32),
               **dict(zip(others, proj[:len(others)]))}
     r_real = {s: r_real[s] for s in STRATEGIES}
     r_cf = dict(zip(cf_names, proj[len(others):]))

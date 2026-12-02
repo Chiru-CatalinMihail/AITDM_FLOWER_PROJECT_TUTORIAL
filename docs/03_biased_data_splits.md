@@ -101,7 +101,7 @@ p<sub>c</sub> ~ Dir($\alpha_1$, $\alpha_2$, ..., $\alpha_K$), then give client *
 |---|---|
 | ![Dirichlet 1.0](images/split_dirichlet_1.0.png) | ![Dirichlet 0.1](images/split_dirichlet_0.1.png) |
 
-To build an intuition for α, open [`dirichlet_explorer.html`](../dirichlet_explorer.html) (in the repository root) in a browser.
+To build an intuition for α, open [`dirichlet_explorer.html`](visualisations/dirichlet_explorer.html) (in `docs/visualisations/`) in a browser.
 Choose the number of clients K, move each α<sub>k</sub>, and see the distribution in 3D, its numbers, and the split it gives.
 
 `--min-samples` (default 20) re-draws the split until every client has at least that many samples.

@@ -139,11 +139,11 @@ need nothing extra: open several Ubuntu tabs in Windows Terminal (`Ctrl+Shift+T`
 
 ### Opening HTML pages and figures
 
-The plots (`label_distribution.png`, Grad-CAM, ...) and the [Dirichlet explorer](../../dirichlet_explorer.html)
+The plots (`label_distribution.png`, Grad-CAM, ...) and the [Dirichlet explorer](../../docs/visualisations/dirichlet_explorer.html)
 open with Windows programs:
 
 ```bash
-explorer.exe dirichlet_explorer.html             # in the Windows browser
+explorer.exe docs/visualisations/dirichlet_explorer.html   # in the Windows browser
 explorer.exe data/partitions/dirichlet/label_distribution.png
 explorer.exe outputs                             # the folder in Windows Explorer
 ```

@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server optimizers on 2 or 3 weights: draw the updates</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+  --fedavg: #257de0; --fedprox: #00b894; --fedavgm: #ec4647;
+  --fedadam: #6a4ce2; --fedyogi: #f47230; --start: #8a8a8a;
+  --accent: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #121212; --surface-1: #191919; --border: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+    --fedavg: #338ced; --fedprox: #00a888; --fedavgm: #eb6263;
+    --fedadam: #9887ef; --fedyogi: #e76624; --start: #8a8a8a; --accent: #338ced;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #121212; --surface-1: #191919; --border: #2e2e2e;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+  --fedavg: #338ced; --fedprox: #00a888; --fedavgm: #eb6263;
+  --fedadam: #9887ef; --fedyogi: #e76624; --start: #8a8a8a; --accent: #338ced;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 28px 20px 40px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 6px; font-weight: 650; letter-spacing: -0.01em; }
+.lede { color: var(--text-secondary); margin: 0 0 18px; max-width: 86ch; }
+.lede a, .note a { color: var(--accent); }
+.controls {
+  display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 16px; margin-bottom: 14px;
+}
+.group { display: flex; align-items: center; gap: 8px; }
+.group > span { color: var(--text-secondary); font-size: 12px; text-transform: uppercase;
+  letter-spacing: 0.05em; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button {
+  border: 0; background: transparent; color: var(--text-primary); padding: 6px 11px;
+  font: inherit; cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.time { flex: 1 1 300px; display: flex; align-items: center; gap: 10px; }
+.time input { flex: 1; accent-color: var(--accent); }
+.play {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); cursor: pointer; font-size: 13px;
+}
+.tval { font-variant-numeric: tabular-nums; min-width: 9ch; font-weight: 600; }
+.params { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.param { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.param label { color: var(--text-secondary); min-width: 7.5ch; }
+.param input[type=range] { width: 120px; accent-color: var(--accent); }
+.param output { font-variant-numeric: tabular-nums; min-width: 5ch; }
+.param input[type=number] { width: 6ch; font: inherit; background: var(--surface-1);
+  color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; margin-bottom: 14px; }
+.card h2 { font-size: 14px; margin: 0 0 2px; font-weight: 600; }
+.card .sub { color: var(--text-secondary); font-size: 12.5px; margin: 0 0 8px; }
+svg { display: block; width: 100%; height: auto; user-select: none; touch-action: none; }
+#delta { cursor: crosshair; }
+.axis, .tick { fill: var(--text-secondary); font-size: 11px; }
+.axis { font-size: 12px; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.zero { stroke: var(--text-secondary); stroke-opacity: 0.45; stroke-dasharray: 2 3; }
+.cursor { stroke: var(--accent); stroke-opacity: 0.5; stroke-width: 1.5; }
+.label { font-size: 12px; fill: var(--text-primary); paint-order: stroke;
+  stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12.5px; }
+.legend label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.legend input { margin: 0; accent-color: var(--accent); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+.sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle;
+  margin-right: 6px; }
+.sw.dash { border-top-style: dashed; }
+.note { color: var(--text-secondary); font-size: 12px; margin-top: 10px; }
+.note code, .sub code { font-size: 11.5px; }
+.tip {
+  position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12); opacity: 0; transition: opacity .08s; z-index: 5;
+  font-variant-numeric: tabular-nums;
+}
+.tip b { font-weight: 600; }
+.head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.head .seg { flex: none; font-size: 12.5px; }
+.rules { font-size: 12.5px; margin: 0; padding-left: 0; list-style: none; }
+.rules li { margin: 5px 0; }
+.rules b { font-weight: 600; }
+.zoombox { fill: var(--accent); fill-opacity: 0.08; stroke: var(--accent); stroke-width: 1;
+  stroke-dasharray: 4 3; pointer-events: none; }
+.zr { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  border-radius: 8px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; flex: none; }
+.zr[hidden] { display: none; }
+.hint { color: var(--text-secondary); font-size: 12px; margin: 6px 0 0; }
+#space { cursor: grab; touch-action: none; }
+#space.drag { cursor: grabbing; }
+.axis3 { stroke: var(--text-secondary); stroke-opacity: 0.55; stroke-width: 1; }
+.box3 { stroke: var(--grid); stroke-width: 1; fill: none; }
+.drop { stroke-width: 1; stroke-dasharray: 2 3; stroke-opacity: 0.7; }
+.headbtns { display: flex; gap: 8px; align-items: center; flex: none; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <div class="head"><h1>A server with 2 or 3 weights: how each strategy turns the same updates into steps</h1>
+    <div class="seg" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <p class="lede">The server model has only two weights, <i>w</i><sub>1</sub> and <i>w</i><sub>2</sub>
+  (or three, with <i>w</i><sub>3</sub>: switch <b>Weights</b> to 3 for a 3D view).
+  At every round <i>t</i> the clients send back an averaged update
+  &Delta;<sub>t</sub> = w&#772; &minus; w<sub>t</sub>, one number per weight.
+  <b>Draw</b> &Delta;<sub>t</sub> on the first chart (click or drag); the second chart shows where
+  FedAvg, FedProx, FedAvgM, FedAdam and FedYogi take the server from the <b>same</b>
+  &Delta;<sub>t</sub>. All start at (0, 0).
+  For real runs see the <a href="strategy_trajectories_explorer.html">strategy trajectories explorer</a>.</p>
+
+  <div class="controls">
+    <div class="group"><span>Weights</span><div class="seg" id="dim">
+      <button data-v="2">2</button><button data-v="3">3</button>
+    </div></div>
+    <div class="group"><span>Preset</span><div class="seg" id="preset">
+      <button data-v="steady">Steady</button><button data-v="zigzag">Zig-zag</button>
+      <button data-v="shrink">Shrinking</button><button data-v="reverse">Reversal</button>
+      <button data-v="spike">One spike</button><button data-v="flat">Flat</button>
+    </div></div>
+    <div class="group"><span>Edit</span><div class="seg" id="edit">
+      <button data-v="0">&Delta; w<sub>1</sub></button><button data-v="1">&Delta; w<sub>2</sub></button>
+      <button data-v="2">&Delta; w<sub>3</sub></button><button data-v="both">All</button>
+    </div></div>
+    <div class="param"><label for="T">Rounds</label><input type="number" id="T" min="5" max="200" value="40"></div>
+  </div>
+
+  <div class="controls params">
+    <div class="param"><label for="mu">FedProx &mu;</label><input type="range" id="mu" min="0" max="3" step="0.05" value="0.5"><output id="mu-o"></output></div>
+    <div class="param"><label for="beta">FedAvgM &beta;</label><input type="range" id="beta" min="0" max="0.99" step="0.01" value="0.9"><output id="beta-o"></output></div>
+    <div class="param"><label for="eta">Adam/Yogi &eta;</label><input type="range" id="eta" min="-3" max="0" step="0.05" value="-1"><output id="eta-o"></output></div>
+    <div class="param"><label for="b1">&beta;<sub>1</sub></label><input type="range" id="b1" min="0" max="0.99" step="0.01" value="0.9"><output id="b1-o"></output></div>
+    <div class="param"><label for="b2">&beta;<sub>2</sub></label><input type="range" id="b2" min="0.5" max="0.999" step="0.001" value="0.99"><output id="b2-o"></output></div>
+    <div class="param"><label for="tau">&tau;</label><input type="range" id="tau" min="-6" max="0" step="0.25" value="-3"><output id="tau-o"></output></div>
+  </div>
+
+  <div class="card">
+    <h2>&Delta;<sub>t</sub>: the averaged client update at round <i>t</i></h2>
+    <p class="sub" id="dsub"></p>
+    <svg id="delta" viewBox="0 0 1140 300" role="img" aria-label="Delta t against round t, editable"></svg>
+    <div class="legend">
+      <span><span class="sw" style="border-color:var(--text-primary)"></span>&Delta; w<sub>1</sub></span>
+      <span><span class="sw dash" style="border-color:var(--text-secondary)"></span>&Delta; w<sub>2</sub></span>
+      <span id="lg-w3"><span class="sw" style="border-color:var(--accent); border-top-style:dotted"></span>&Delta; w<sub>3</sub></span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="time">
+      <button class="play" id="play" aria-label="Play">&#9654;</button>
+      <input type="range" id="t" min="0" value="0" aria-label="Round">
+      <span class="tval" id="tval"></span>
+    </div>
+    <div class="group"><span>Path</span><div class="seg" id="trail">
+      <button data-v="ghost">Whole, faded</button><button data-v="sofar">Up to t</button>
+    </div></div>
+    <div class="group"><span>Axes</span><div class="seg" id="scale">
+      <button data-v="equal">Same scale</button><button data-v="fit">Fit each</button>
+    </div></div>
+  </div>
+
+  <div class="layout">
+    <div class="card">
+      <div class="head"><h2 id="ptitle"></h2>
+        <div class="headbtns"><button class="zr" id="zr" hidden>Reset zoom</button>
+          <div class="seg" id="cam"><button data-v="3d">3D</button><button data-v="top">Top view</button></div></div></div>
+      <p class="sub" id="psub"></p>
+      <svg id="plane" viewBox="0 0 760 560" role="img" aria-label="w1 against w2"></svg>
+      <svg id="space" viewBox="0 0 760 560" role="img" aria-label="w1, w2 and w3 in 3D"></svg>
+      <div class="legend" id="legend"></div>
+      <p class="hint" id="hint3">Drag to rotate, pinch (or Ctrl + wheel) to zoom where the cursor is, scroll to pan once zoomed; ← / → move through the rounds; double-click for the default angle and zoom.
+      “Top view” shows w<sub>1</sub> against w<sub>2</sub>; “3D” goes back to the angle you left.</p>
+      <p class="hint" id="hint2">Zoom: pinch on the touchpad (or Ctrl + wheel) where you want to zoom in or out; over an axis, only that axis. Once zoomed, scroll to pan. Also: drag a box to zoom into it, drag an axis to pan it, double-click to reset. Rounds: ← / → (Shift: 10 at a time), Home / End.</p>
+    </div>
+    <div>
+      <div class="card">
+        <h2>After round <span id="tval2"></span></h2>
+        <p class="sub">Step = how far the server moved in that round (L2).</p>
+        <table id="table"></table>
+      </div>
+      <div class="card">
+        <h2>What the server does with &Delta;<sub>t</sub></h2>
+        <ul class="rules">
+          <li><span class="sw" style="border-color:var(--fedavg)"></span><b>FedAvg</b>: w &larr; w + &Delta;</li>
+          <li><span class="sw" style="border-color:var(--fedprox)"></span><b>FedProx</b>: w &larr; w + &Delta;/(1+&mu;)</li>
+          <li><span class="sw" style="border-color:var(--fedavgm)"></span><b>FedAvgM</b>: u &larr; &beta;u + &Delta;; w &larr; w + u</li>
+          <li><span class="sw" style="border-color:var(--fedadam)"></span><b>FedAdam</b>: m &larr; &beta;<sub>1</sub>m + (1&minus;&beta;<sub>1</sub>)&Delta;;
+            v &larr; &beta;<sub>2</sub>v + (1&minus;&beta;<sub>2</sub>)&Delta;&sup2;;
+            w &larr; w + &eta;<sub>t</sub> m/(&radic;v + &tau;), with bias correction in &eta;<sub>t</sub></li>
+          <li><span class="sw" style="border-color:var(--fedyogi)"></span><b>FedYogi</b>: as FedAdam, but
+            v &larr; v + (1&minus;&beta;<sub>2</sub>)&Delta;&sup2; sign(&Delta;&sup2; &minus; v), and &eta; without bias correction</li>
+        </ul>
+        <p class="note">All per weight (element-wise), m, v, u start at 0, as in
+        <code>04_aggregation_strategies.md</code>.
+        <b>Simplifications.</b> &Delta;<sub>t</sub> is what you draw; it is not recomputed from
+        the current model, so this shows only the server rule.
+        FedProx's penalty acts on the clients, not on the server: here it is modelled as the clients'
+        update shrinking by 1/(1+&mu;), which is exact when each local loss is a quadratic with
+        curvature 1 and the clients train to its minimum.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+</div>
+<script>
+const NAMES = {fedavg: "FedAvg", fedprox: "FedProx", fedavgm: "FedAvgM", fedadam: "FedAdam",
+               fedyogi: "FedYogi"};
+const ORDER = ["fedavg", "fedprox", "fedavgm", "fedadam", "fedyogi"];
+const DMAX = 1;   // the Delta chart spans [-DMAX, DMAX]
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const state = {T: 40, dim: "2", delta: [[], [], []], edit: "0", yaw: -0.6, pitch: 0.42, cam: "3d", saved: null, v3: {k: 1, tx: 0, ty: 0}, preset: "zigzag", trail: "ghost", scale: "equal", zoom: null, i: 0,
+               hidden: new Set(), playing: null,
+               p: {mu: 0.5, beta: 0.9, eta: 0.1, b1: 0.9, b2: 0.99, tau: 1e-3}};
+let traj = {};   // strategy -> [[w1, w2, w3], ...] with T + 1 points (round 0..T)
+const NW = () => +state.dim;   // weights in use (w3 is always simulated, shown only with 3)
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function niceTicks(lo, hi, n = 6) {
+  const span = hi - lo, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(10));
+  return ticks;
+}
+const fmtTicks = ts => { const st = ts.length > 1 ? Math.abs(ts[1] - ts[0]) : 1;
+  const dec = Math.max(0, -Math.floor(Math.log10(st) + 1e-9) + (st / 10 ** Math.floor(Math.log10(st)) % 1 ? 1 : 0));
+  return ts.map(t => t.toFixed(dec)); };
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// SVG coordinates of a pointer event (viewBox units)
+function svgPoint(svg, e) {
+  const box = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+  return [(e.clientX - box.left) * vb.width / box.width, (e.clientY - box.top) * vb.height / box.height];
+}
+
+// --- presets: Delta for rounds 1..T (index k = t - 1) ---------------------
+const PRESETS = {
+  steady:  (k, T) => [0.5, 0.1, -0.25],
+  zigzag:  (k, T) => [0.3, k % 2 ? -0.6 : 0.6, 0.1],
+  shrink:  (k, T) => [0.8 * 0.9 ** k, -0.4 * 0.9 ** k, 0.6 * 0.9 ** k],
+  reverse: (k, T) => [k < T / 2 ? 0.5 : -0.5, 0.15, k < T / 2 ? -0.3 : 0.3],
+  spike:   (k, T) => k === Math.floor(T / 3) ? [-1, 1, 0.8] : [0.2, 0.05, 0.1],
+  flat:    (k, T) => [0, 0, 0],
+};
+function applyPreset(name) {
+  state.preset = name;
+  const f = PRESETS[name];
+  state.delta = [[], [], []];
+  for (let k = 0; k < state.T; k++) f(k, state.T).forEach((v, j) => state.delta[j].push(+v.toFixed(4)));
+}
+function resize(T) {
+  // keep what was drawn, pad new rounds with the last value
+  for (const d of state.delta) {
+    if (d.length > T) d.length = T;
+    while (d.length < T) d.push(d.length ? d[d.length - 1] : 0);
+  }
+  state.T = T;
+}
+
+// --- the server rules -----------------------------------------------------
+function simulate() {
+  const {mu, beta, eta, b1, b2, tau} = state.p, T = state.T, D = state.delta;
+  const out = {};
+  for (const s of ORDER) out[s] = [[0, 0, 0]];
+  const w = Object.fromEntries(ORDER.map(s => [s, [0, 0, 0]]));
+  const z = () => [0, 0, 0], u = z(), ma = z(), va = z(), my = z(), vy = z();
+  for (let k = 0; k < T; k++) {
+    const r = k + 1;   // round number of this update
+    const etaAdam = eta * Math.sqrt(1 - b2 ** r) / (1 - b1 ** r);
+    for (let j = 0; j < 3; j++) {
+      const d = D[j][k];
+      w.fedavg[j] += d;
+      w.fedprox[j] += d / (1 + mu);
+      u[j] = beta * u[j] + d; w.fedavgm[j] += u[j];
+      ma[j] = b1 * ma[j] + (1 - b1) * d; va[j] = b2 * va[j] + (1 - b2) * d * d;
+      w.fedadam[j] += etaAdam * ma[j] / (Math.sqrt(va[j]) + tau);
+      my[j] = b1 * my[j] + (1 - b1) * d;
+      vy[j] = vy[j] + (1 - b2) * d * d * Math.sign(d * d - vy[j]);
+      w.fedyogi[j] += eta * my[j] / (Math.sqrt(vy[j]) + tau);
+    }
+    for (const s of ORDER) out[s].push(w[s].slice());
+  }
+  traj = out;
+}
+
+// --- chart 1: Delta_t, editable --------------------------------------------
+const dsvg = $("delta"), DW = 1140, DH = 300, DM = {l: 56, r: 16, t: 14, b: 40};
+const dx = t => DM.l + (t - 0.5) / state.T * (DW - DM.l - DM.r);          // t in 1..T
+const dy = v => DH - DM.b - (v + DMAX) / (2 * DMAX) * (DH - DM.t - DM.b);
+const dxInv = x => clamp(Math.round((x - DM.l) / (DW - DM.l - DM.r) * state.T + 0.5), 1, state.T);
+const dyInv = y => clamp(-DMAX + (DH - DM.b - y) / (DH - DM.t - DM.b) * 2 * DMAX, -DMAX, DMAX);
+
+function drawDelta() {
+  dsvg.textContent = "";
+  const T = state.T, g = el("g", {}, dsvg);
+  const yt = niceTicks(-DMAX, DMAX, 4), yl = fmtTicks(yt);
+  yt.forEach((v, k) => {
+    el("line", {x1: DM.l, x2: DW - DM.r, y1: dy(v), y2: dy(v), class: v === 0 ? "zero" : "gridline"}, g);
+    el("text", {x: DM.l - 8, y: dy(v) + 4, "text-anchor": "end", class: "tick"}, g).textContent = yl[k];
+  });
+  const xt = niceTicks(1, T, 10).filter(t => t >= 1 && Number.isInteger(t));
+  xt.forEach(t => el("text", {x: dx(t), y: DH - DM.b + 16, "text-anchor": "middle", class: "tick"}, g)
+    .textContent = t);
+  el("text", {x: (DM.l + DW - DM.r) / 2, y: DH - 6, "text-anchor": "middle", class: "axis"}, dsvg)
+    .textContent = "round t";
+  el("text", {x: 14, y: (DM.t + DH - DM.b) / 2, "text-anchor": "middle", class: "axis",
+    transform: `rotate(-90 14 ${(DM.t + DH - DM.b) / 2})`}, dsvg).textContent = "Δt";
+  // current round
+  if (state.i > 0) el("line", {x1: dx(state.i), x2: dx(state.i), y1: DM.t, y2: DH - DM.b, class: "cursor"}, dsvg);
+  const series = [{j: 0, c: "var(--text-primary)", dash: "none"},
+                  {j: 1, c: "var(--text-secondary)", dash: "5 4"},
+                  {j: 2, c: "var(--accent)", dash: "2 3"}].slice(0, NW());
+  const active = j => state.edit === "both" || +state.edit === j;
+  // inactive series first, the one you edit on top
+  series.sort((a, b) => active(a.j) - active(b.j));
+  for (const {j, c, dash} of series) {
+    const d = state.delta[j], on = active(j);
+    el("path", {d: d.map((v, k) => `${k ? "L" : "M"}${dx(k + 1).toFixed(1)},${dy(v).toFixed(1)}`).join(""),
+      fill: "none", stroke: c, "stroke-width": on ? 2 : 1.4, "stroke-opacity": on ? 1 : 0.55,
+      "stroke-dasharray": dash, "stroke-linejoin": "round"}, dsvg);
+    const r = T > 80 ? 2.2 : 3.4;
+    d.forEach((v, k) => el("circle", {cx: dx(k + 1), cy: dy(v), r: on ? r : r * 0.7,
+      fill: on ? c : "var(--surface-1)", stroke: c, "stroke-width": 1.3,
+      "stroke-opacity": on ? 1 : 0.55}, dsvg));
+  }
+  const which = state.edit === "both" ? (NW() === 3 ? "all 3 weights" : "both weights") : `w${+state.edit + 1}`;
+  $("dsub").textContent = `Click or drag on the chart to set Δt of ${which}. `
+    + `Positive: the clients want that weight to grow. Range ±${DMAX}.`;
+}
+
+let dragging = null;   // {last: [t, v]}
+function paint(t, v) {
+  const js = state.edit === "both" ? [...Array(NW()).keys()] : [+state.edit];
+  for (const j of js) state.delta[j][t - 1] = +v.toFixed(4);
+}
+function onDrag(e) {
+  const [x, y] = svgPoint(dsvg, e), t = dxInv(x), v = dyInv(y);
+  if (dragging.last) {
+    // fill the rounds the pointer skipped over, linearly
+    const [t0, v0] = dragging.last, n = Math.abs(t - t0);
+    for (let s = 1; s < n; s++) paint(t0 + Math.sign(t - t0) * s, v0 + (v - v0) * s / n);
+  }
+  paint(t, v);
+  dragging.last = [t, v];
+  state.preset = null; syncSeg("preset");
+  update();
+}
+dsvg.addEventListener("pointerdown", e => {
+  dsvg.setPointerCapture(e.pointerId); dragging = {last: null}; onDrag(e);
+});
+dsvg.addEventListener("pointermove", e => {
+  if (dragging) return onDrag(e);
+  const [x, y] = svgPoint(dsvg, e);
+  if (x < DM.l || x > DW - DM.r || y < DM.t || y > DH - DM.b) { tip.style.opacity = 0; return; }
+  const t = dxInv(x);
+  tip.innerHTML = `<b>round ${t}</b><br>Δ w1 ${state.delta[0][t - 1].toFixed(3)}`
+    + ` &middot; Δ w2 ${state.delta[1][t - 1].toFixed(3)}`
+    + (NW() === 3 ? ` &middot; Δ w3 ${state.delta[2][t - 1].toFixed(3)}` : "");
+  showTip(e);
+});
+const endDrag = () => { dragging = null; };
+dsvg.addEventListener("pointerup", endDrag);
+dsvg.addEventListener("pointercancel", endDrag);
+dsvg.addEventListener("pointerleave", () => { if (!dragging) tip.style.opacity = 0; });
+
+// --- chart 2: w1 against w2 ---------------------------------------------------
+const psvg = $("plane"), PW = 760, PH = 560, PM = {l: 62, r: 22, t: 14, b: 44};
+const color = s => `var(--${s})`;
+let pscale;
+function drawPlane() {
+  psvg.textContent = "";
+  const i = state.i, vis = ORDER.filter(s => !state.hidden.has(s));
+  let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+  for (const s of vis) for (const [x, y] of traj[s]) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const iw = PW - PM.l - PM.r, ih = PH - PM.t - PM.b;
+  const sx = Math.max(x1 - x0, 1e-3), sy = Math.max(y1 - y0, 1e-3);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (state.scale === "equal") {
+    // equal scale on both axes: grow the smaller span around its centre
+    const k = Math.max(sx / iw, sy / ih) * 1.12;
+    x0 = cx - k * iw / 2; x1 = cx + k * iw / 2; y0 = cy - k * ih / 2; y1 = cy + k * ih / 2;
+  } else {
+    x0 = cx - sx * 0.56; x1 = cx + sx * 0.56; y0 = cy - sy * 0.56; y1 = cy + sy * 0.56;
+  }
+  $("psub").textContent = state.scale === "equal"
+    ? "Same scale on both axes, so directions are true: a diagonal step moves both weights by the same amount. Untick a strategy to zoom on the others."
+    : "Each axis fits its own range, so small moves of w2 are visible, but angles are distorted.";
+  if (state.zoom) ({x0, x1, y0, y1} = state.zoom);
+  $("zr").hidden = !state.zoom;
+  const fx = x => PM.l + (x - x0) / (x1 - x0) * iw;
+  const fy = y => PH - PM.b - (y - y0) / (y1 - y0) * ih;
+  pscale = {fx, fy, x0, x1, y0, y1};
+  const g = el("g", {}, psvg);
+  const xt = niceTicks(x0, x1, 7), yt = niceTicks(y0, y1, 6), xl = fmtTicks(xt), yl = fmtTicks(yt);
+  xt.forEach((t, k2) => {
+    el("line", {x1: fx(t), x2: fx(t), y1: PM.t, y2: PH - PM.b, class: "gridline"}, g);
+    el("text", {x: fx(t), y: PH - PM.b + 16, "text-anchor": "middle", class: "tick"}, g).textContent = xl[k2];
+  });
+  yt.forEach((t, k2) => {
+    el("line", {x1: PM.l, x2: PW - PM.r, y1: fy(t), y2: fy(t), class: "gridline"}, g);
+    el("text", {x: PM.l - 8, y: fy(t) + 4, "text-anchor": "end", class: "tick"}, g).textContent = yl[k2];
+  });
+  el("line", {x1: fx(0), x2: fx(0), y1: PM.t, y2: PH - PM.b, class: "zero"}, g);
+  el("line", {x1: PM.l, x2: PW - PM.r, y1: fy(0), y2: fy(0), class: "zero"}, g);
+  el("text", {x: (PM.l + PW - PM.r) / 2, y: PH - 8, "text-anchor": "middle", class: "axis"}, psvg)
+    .textContent = "w1";
+  el("text", {x: 14, y: (PM.t + PH - PM.b) / 2, "text-anchor": "middle", class: "axis",
+    transform: `rotate(-90 14 ${(PM.t + PH - PM.b) / 2})`}, psvg).textContent = "w2";
+
+  // everything below is clipped to the plot area (it can leave it when zoomed)
+  const clip = el("clipPath", {id: "clipw"}, el("defs", {}, psvg));
+  el("rect", {x: PM.l, y: PM.t, width: PW - PM.l - PM.r, height: PH - PM.t - PM.b}, clip);
+  const plot = el("g", {"clip-path": "url(#clipw)"}, psvg);
+  const path = (pts, b) => pts.slice(0, b + 1)
+    .map(([x, y], k2) => `${k2 ? "L" : "M"}${fx(x).toFixed(1)},${fy(y).toFixed(1)}`).join("");
+  if (state.trail === "ghost") for (const s of vis)
+    el("path", {d: path(traj[s], state.T), fill: "none", stroke: color(s), "stroke-width": 1.5,
+      "stroke-opacity": 0.22}, plot);
+  for (const s of vis)
+    el("path", {d: path(traj[s], i), fill: "none", stroke: color(s), "stroke-width": 2,
+      "stroke-linejoin": "round"}, plot);
+  el("circle", {cx: fx(0), cy: fy(0), r: 4, fill: "var(--start)", stroke: "var(--surface-1)",
+    "stroke-width": 2}, plot);
+  // heads, labels: heads closer than 12 px share one label
+  const groups = [];
+  for (const s of vis) {
+    const [x, y] = traj[s][i], hx = fx(x), hy = fy(y);
+    el("circle", {cx: hx, cy: hy, r: 5.5, fill: color(s), stroke: "var(--surface-1)", "stroke-width": 2}, plot);
+    const gr = groups.find(q => Math.hypot(q.x - hx, q.y - hy) < 12);
+    gr ? gr.items.push(s) : groups.push({x: hx, y: hy, items: [s]});
+  }
+  const placed = [];
+  groups.sort((a, b) => a.y - b.y);
+  for (const gr of groups) {
+    let ly = clamp(gr.y + 4, PM.t + 10, PH - PM.b - 4);
+    for (const p of placed) if (Math.abs(p.x - gr.x) < 110 && Math.abs(p.y - ly) < 14) ly = p.y + 14;
+    placed.push({x: gr.x, y: ly});
+    const right = gr.x < PW - 170;
+    el("text", {x: gr.x + (right ? 9 : -9), y: ly, "text-anchor": right ? "start" : "end",
+      class: "label"}, plot).textContent = gr.items.map(s => NAMES[s]).join(", ");
+  }
+}
+const tip = $("tip");
+function showTip(e) {
+  tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 12}px`; tip.style.opacity = 1;
+}
+psvg.addEventListener("mousemove", e => {
+  const [mx, my] = svgPoint(psvg, e);
+  const last = state.trail === "ghost" ? state.T : state.i;
+  let best = null;
+  for (const s of ORDER) {
+    if (state.hidden.has(s)) continue;
+    for (let j = 0; j <= last; j++) {
+      const ddx = pscale.fx(traj[s][j][0]) - mx, ddy = pscale.fy(traj[s][j][1]) - my, dd = ddx * ddx + ddy * ddy;
+      if (!best || dd < best.dd) best = {dd, s, j};
+    }
+  }
+  if (!best || best.dd > 400) { tip.style.opacity = 0; return; }
+  const [x, y] = traj[best.s][best.j];
+  tip.innerHTML = `<b>${NAMES[best.s]}</b><br>after round ${best.j}<br>w1 ${x.toFixed(3)} &middot; w2 ${y.toFixed(3)}`;
+  showTip(e);
+});
+psvg.addEventListener("mouseleave", () => { tip.style.opacity = 0; });
+attachZoom(psvg, {W: PW, H: PH, M: PM, domain: () => pscale, set: z => { state.zoom = z; render(); },
+  zoomed: () => !!state.zoom});
+arrowKeys(() => state.T);
+$("zr").onclick = () => { state.zoom = null; render(); };
+
+// --- zoom on a 2D chart ---------------------------------------------------
+// Like a PDF viewer: a touchpad pinch (the browser sends it as Ctrl + wheel, so
+// Ctrl + mouse wheel works too) zooms around the cursor, over an axis only that
+// axis; once zoomed, two-finger scroll pans (when not zoomed the page scrolls).
+// Also: drag a box to zoom into it, drag an axis to pan it, double-click resets.
+function attachZoom(svg, o) {
+  const {W, H, M} = o, iw = W - M.l - M.r, ih = H - M.t - M.b;
+  const pt = e => { const b = svg.getBoundingClientRect();
+    return [(e.clientX - b.left) * W / b.width, (e.clientY - b.top) * H / b.height]; };
+  const where = ([x, y]) => x >= M.l && x <= W - M.r && y >= M.t && y <= H - M.b ? "plot"
+    : y > H - M.b && x >= M.l && x <= W - M.r ? "x"
+    : x < M.l && y >= M.t && y <= H - M.b ? "y" : null;
+  const inv = ([x, y], d) => [d.x0 + (x - M.l) / iw * (d.x1 - d.x0), d.y0 + (H - M.b - y) / ih * (d.y1 - d.y0)];
+  let drag = null, rect = null;
+  svg.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const p = pt(e), w = where(p);
+    if (!w) return;
+    drag = {w, p, d: {...o.domain()}};
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener("pointermove", e => {
+    const p = pt(e);
+    if (!drag) {
+      const w = where(p);
+      svg.style.cursor = w === "x" ? "ew-resize" : w === "y" ? "ns-resize" : w === "plot" ? "crosshair" : "";
+      return;
+    }
+    const d = drag.d;
+    if (drag.w === "x") {
+      const s = (p[0] - drag.p[0]) / iw * (d.x1 - d.x0);
+      o.set({...d, x0: d.x0 - s, x1: d.x1 - s});
+    } else if (drag.w === "y") {
+      const s = (p[1] - drag.p[1]) / ih * (d.y1 - d.y0);
+      o.set({...d, y0: d.y0 + s, y1: d.y1 + s});
+    } else {
+      if (!rect || !rect.isConnected) rect = el("rect", {class: "zoombox"}, svg);
+      const cx = v => Math.max(M.l, Math.min(W - M.r, v)), cy = v => Math.max(M.t, Math.min(H - M.b, v));
+      const xa = cx(Math.min(drag.p[0], p[0])), xb = cx(Math.max(drag.p[0], p[0]));
+      const ya = cy(Math.min(drag.p[1], p[1])), yb = cy(Math.max(drag.p[1], p[1]));
+      for (const [k, v] of Object.entries({x: xa, y: ya, width: xb - xa, height: yb - ya})) rect.setAttribute(k, v);
+      drag.box = [xa, ya, xb, yb];
+    }
+  });
+  const end = () => {
+    if (drag && drag.box) {
+      const [xa, ya, xb, yb] = drag.box;
+      if (xb - xa > 6 && yb - ya > 6) {
+        const [x0, y0] = inv([xa, yb], drag.d), [x1, y1] = inv([xb, ya], drag.d);
+        o.set({x0, x1, y0, y1});
+      }
+    }
+    if (rect) rect.remove();
+    rect = null; drag = null;
+  };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  svg.addEventListener("dblclick", () => o.set(null));
+  svg.addEventListener("wheel", e => {
+    const p = pt(e), w = where(p);
+    if (!w) return;
+    const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;   // lines / pages -> pixels
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const d = {...o.domain()}, [cx, cy] = inv(p, d);
+      const f = Math.exp(Math.max(-0.3, Math.min(0.3, e.deltaY * px * 0.01)));
+      if (w !== "y") { d.x0 = cx + (d.x0 - cx) * f; d.x1 = cx + (d.x1 - cx) * f; }
+      if (w !== "x") { d.y0 = cy + (d.y0 - cy) * f; d.y1 = cy + (d.y1 - cy) * f; }
+      o.set(d);
+    } else if (o.zoomed()) {
+      e.preventDefault();
+      const d = o.domain(), sx = e.deltaX * px / iw * (d.x1 - d.x0), sy = e.deltaY * px / ih * (d.y1 - d.y0);
+      o.set({x0: d.x0 + sx, x1: d.x1 + sx, y0: d.y0 - sy, y1: d.y1 - sy});
+    }
+  }, {passive: false});
+}
+
+// --- chart 2 with 3 weights: w1, w2, w3 in 3D ------------------------------
+// Orthographic view of the box around all visible paths; drag rotates it.
+const ssvg = $("space"), SW = 760, SH = 560;
+const CAM0 = {yaw: -0.6, pitch: 0.42}, TOP = {yaw: 0, pitch: Math.PI / 2};
+let sproj = null;
+function drawSpace() {
+  ssvg.textContent = "";
+  const i = state.i, vis = ORDER.filter(s => !state.hidden.has(s));
+  const lo = [0, 0, 0], hi = [0, 0, 0];
+  for (const s of vis) for (const p of traj[s]) for (let a = 0; a < 3; a++) {
+    lo[a] = Math.min(lo[a], p[a]); hi[a] = Math.max(hi[a], p[a]);
+  }
+  const mid = lo.map((v, a) => (v + hi[a]) / 2);
+  let half = lo.map((v, a) => Math.max((hi[a] - v) / 2 * 1.08, 1e-3));
+  if (state.scale === "equal") { const m = Math.max(...half); half = [m, m, m]; }
+  const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+  const cp = Math.cos(state.pitch), sp = Math.sin(state.pitch);
+  const rotU = ([a, b, c]) => {
+    const x1 = a * cy - b * sy, y1 = a * sy + b * cy;
+    return [x1, y1 * sp + c * cp, y1 * cp - c * sp];
+  };
+  let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+  const corners = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
+    corners.push([a, b, c]);
+    const [x, u] = rotU([a, b, c]);
+    bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, u); by1 = Math.max(by1, u);
+  }
+  const S = Math.min((SW - 2 * 70) / (bx1 - bx0), (SH - 2 * 50) / (by1 - by0));
+  const ox = SW / 2 - S * (bx0 + bx1) / 2, oy = SH / 2 + S * (by0 + by1) / 2;
+  const V = state.v3;   // pinch zoom / pan of the 3D view
+  const cube = q => { const [x, u, z] = rotU(q); return [V.tx + V.k * (ox + S * x), V.ty + V.k * (oy - S * u), z]; };
+  const norm = p => [0, 1, 2].map(a => (p[a] - mid[a]) / half[a]);
+  const P = p => cube(norm(p));
+  sproj = P;
+  const g = el("g", {}, ssvg);
+  for (let u = 0; u < 8; u++) for (let v = u + 1; v < 8; v++) {
+    const A = corners[u], B = corners[v];
+    if (A.filter((x, k) => x !== B[k]).length !== 1) continue;
+    const [x1, y1] = cube(A), [x2, y2] = cube(B);
+    el("line", {x1, y1, x2, y2, class: "box3"}, g);
+  }
+  // axes along the edges from the floor corner nearest to the viewer
+  const o = corners.filter(c => c[2] === -1).reduce((m, c) => cube(c)[2] < cube(m)[2] ? c : m);
+  for (let a = 0; a < 3; a++) {
+    const end = o.slice(); end[a] = -o[a];
+    const [x1, y1] = cube(o), [x2, y2] = cube(end);
+    el("line", {x1, y1, x2, y2, class: "axis3"}, g);
+    const [cx0, cy0] = cube([0, 0, a === 2 ? 0 : o[2]]);
+    const away = (q, dist) => { const [tx, ty] = cube(q), dx = tx - cx0, dy = ty - cy0, n = Math.hypot(dx, dy) || 1;
+      return [tx + dx / n * dist, ty + dy / n * dist + 4]; };
+    const ts = niceTicks(mid[a] - half[a], mid[a] + half[a], 4), tl = fmtTicks(ts);
+    ts.forEach((t, k) => {
+      const q = o.slice(); q[a] = (t - mid[a]) / half[a];
+      if (Math.abs(q[a]) > 1) return;
+      const [tx, ty] = away(q, 14);
+      el("text", {x: tx, y: ty, "text-anchor": "middle", class: "tick"}, g).textContent = tl[k];
+    });
+    const q = o.slice(); q[a] = 0;
+    const [lx, ly] = away(q, 36);
+    el("text", {x: lx, y: ly, "text-anchor": "middle", class: "axis"}, g).textContent = `w${a + 1}`;
+  }
+  const path = (pts, b) => pts.slice(0, b + 1)
+    .map((p, k) => { const [x, y] = P(p); return `${k ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`; }).join("");
+  if (state.trail === "ghost") for (const s of vis)
+    el("path", {d: path(traj[s], state.T), fill: "none", stroke: color(s), "stroke-width": 1.5,
+      "stroke-opacity": 0.22}, ssvg);
+  for (const s of vis)
+    el("path", {d: path(traj[s], i), fill: "none", stroke: color(s), "stroke-width": 2,
+      "stroke-linejoin": "round"}, ssvg);
+  { const [x, y] = P([0, 0, 0]);
+    el("circle", {cx: x, cy: y, r: 4, fill: "var(--start)", stroke: "var(--surface-1)", "stroke-width": 2}, ssvg); }
+  // heads, each with a drop line to the floor (w3 = bottom of the box)
+  const heads = vis.map(s => {
+    const n = norm(traj[s][i]), [x, y, z] = cube(n), [fx, fy] = cube([n[0], n[1], -1]);
+    el("line", {x1: x, y1: y, x2: fx, y2: fy, class: "drop", stroke: color(s)}, ssvg);
+    return {x, y, z, s};
+  }).sort((a, b) => b.z - a.z);
+  for (const {x, y, s} of heads)
+    el("circle", {cx: x, cy: y, r: 5.5, fill: color(s), stroke: "var(--surface-1)", "stroke-width": 2}, ssvg);
+  const groups = [];
+  for (const h of heads) {
+    const gr = groups.find(q => Math.hypot(q.x - h.x, q.y - h.y) < 12);
+    gr ? gr.items.push(h.s) : groups.push({x: h.x, y: h.y, items: [h.s]});
+  }
+  const placed = [];
+  groups.sort((a, b) => a.y - b.y);
+  for (const gr of groups) {
+    let ly = clamp(gr.y + 4, 14, SH - 6);
+    for (const q of placed) if (Math.abs(q.x - gr.x) < 110 && Math.abs(q.y - ly) < 14) ly = q.y + 14;
+    placed.push({x: gr.x, y: ly});
+    const right = gr.x < SW - 170;
+    el("text", {x: gr.x + (right ? 9 : -9), y: ly, "text-anchor": right ? "start" : "end",
+      class: "label"}, ssvg).textContent = gr.items.map(s => NAMES[s]).join(", ");
+  }
+  $("psub").textContent = state.scale === "equal"
+    ? "Same scale on the 3 axes, so directions are true. Untick a strategy to zoom on the others."
+    : "Each axis fits its own range (see the ticks): small moves are visible, but angles are distorted.";
+}
+const syncCam = () => $("cam").querySelectorAll("button").forEach(b =>
+  b.setAttribute("aria-pressed", String(b.dataset.v === state.cam)));
+let rot = null;
+ssvg.addEventListener("pointerdown", e => {
+  ssvg.setPointerCapture(e.pointerId); rot = {x: e.clientX, y: e.clientY, yaw: state.yaw, pitch: state.pitch};
+  ssvg.classList.add("drag"); tip.style.opacity = 0;
+});
+ssvg.addEventListener("pointermove", e => {
+  if (rot) {
+    state.yaw = rot.yaw - (e.clientX - rot.x) * 0.01;
+    state.pitch = clamp(rot.pitch + (e.clientY - rot.y) * 0.01, -Math.PI / 2, Math.PI / 2);
+    if (state.cam === "top") { state.cam = "3d"; syncCam(); }   // rotated away from the top view
+    drawSpace(); return;
+  }
+  if (!sproj) return;
+  const [mx, my] = svgPoint(ssvg, e), last = state.trail === "ghost" ? state.T : state.i;
+  let best = null;
+  for (const s of ORDER) {
+    if (state.hidden.has(s)) continue;
+    for (let j = 0; j <= last; j++) {
+      const [x, y] = sproj(traj[s][j]), dd = (x - mx) ** 2 + (y - my) ** 2;
+      if (!best || dd < best.dd) best = {dd, s, j};
+    }
+  }
+  if (!best || best.dd > 400) { tip.style.opacity = 0; return; }
+  const [a, b, c] = traj[best.s][best.j];
+  tip.innerHTML = `<b>${NAMES[best.s]}</b><br>after round ${best.j}<br>w1 ${a.toFixed(3)} &middot; w2 ${b.toFixed(3)} &middot; w3 ${c.toFixed(3)}`;
+  showTip(e);
+});
+const endRot = () => { rot = null; ssvg.classList.remove("drag"); };
+ssvg.addEventListener("pointerup", endRot);
+ssvg.addEventListener("pointercancel", endRot);
+ssvg.addEventListener("mouseleave", () => { tip.style.opacity = 0; });
+ssvg.addEventListener("dblclick", () => {
+  Object.assign(state, CAM0, {cam: "3d", v3: {k: 1, tx: 0, ty: 0}}); syncCam(); drawSpace();
+});
+ssvg.addEventListener("wheel", e => wheel3(e, ssvg, SW, state.v3, drawSpace), {passive: false});
+$("cam").querySelectorAll("button").forEach(b => b.onclick = () => {
+  if (b.dataset.v === state.cam) return;
+  if (b.dataset.v === "top") { state.saved = {yaw: state.yaw, pitch: state.pitch}; Object.assign(state, TOP); }
+  else Object.assign(state, state.saved || CAM0);   // back to the angle you left
+  state.cam = b.dataset.v; syncCam(); drawSpace();
+});
+syncCam();
+
+// 3D views: pinch (or Ctrl + wheel) zooms around the cursor, scroll pans once
+// zoomed. v = {k, tx, ty}: screen = (tx, ty) + k * (the unzoomed drawing).
+function wheel3(e, svgEl, Wv, v, redraw) {
+  const b = svgEl.getBoundingClientRect(), k = Wv / b.width;
+  const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    const mx = (e.clientX - b.left) * k, my = (e.clientY - b.top) * k;
+    const f = Math.exp(-Math.max(-0.3, Math.min(0.3, e.deltaY * px * 0.01)));
+    v.tx = mx + f * (v.tx - mx); v.ty = my + f * (v.ty - my); v.k *= f;
+    redraw();
+  } else if (v.k !== 1 || v.tx || v.ty) {
+    e.preventDefault();
+    v.tx -= e.deltaX * px * k; v.ty -= e.deltaY * px * k;
+    redraw();
+  }
+}
+// <- / -> move through the rounds (Shift: 10 at a time), Home / End jump to the ends
+function arrowKeys(last) {
+  document.addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest && e.target.closest("input, textarea, select")) return;   // sliders keep their keys
+    const step = e.shiftKey ? 10 : 1;
+    const to = {ArrowRight: state.i + step, ArrowLeft: state.i - step, Home: 0, End: last()}[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setRound(to);
+  });
+}
+
+// --- table, legend ---------------------------------------------------------
+// 3 decimals, without "-0.000" from rounding noise
+const f3 = v => (Math.abs(v) < 5e-4 ? 0 : v).toFixed(3);
+function table() {
+  const i = state.i;
+  const n = NW(), J = [...Array(n).keys()];
+  let h = `<tr><th>Strategy</th>${J.map(j => `<th>w${j + 1}</th>`).join("")}<th>Step</th></tr>`;
+  for (const s of ORDER) {
+    const p = traj[s][i];
+    const st = i ? Math.hypot(...J.map(j => p[j] - traj[s][i - 1][j])) : null;
+    h += `<tr><td><span class="sw" style="border-color:${color(s)}"></span>${NAMES[s]}</td>
+      ${J.map(j => `<td>${f3(p[j])}</td>`).join("")}<td>${st == null ? "&ndash;" : st.toFixed(3)}</td></tr>`;
+  }
+  if (i) h += `<tr><td>&Delta;<sub>${i}</sub> (input)</td>${J.map(j => `<td>${state.delta[j][i - 1].toFixed(3)}</td>`).join("")}<td></td></tr>`;
+  $("table").innerHTML = h;
+}
+function legend() {
+  $("legend").innerHTML = ORDER.map(s => `<label><input type="checkbox" data-k="${s}"
+    ${state.hidden.has(s) ? "" : "checked"}><span class="sw" style="border-color:${color(s)}"></span>${NAMES[s]}</label>`).join("");
+  $("legend").querySelectorAll("input").forEach(c => c.onchange = () => {
+    c.checked ? state.hidden.delete(c.dataset.k) : state.hidden.add(c.dataset.k); render();
+  });
+}
+
+// --- wiring ------------------------------------------------------------------
+function render() {
+  const three = NW() === 3;
+  for (const [id, on] of [["plane", !three], ["space", three], ["cam", three], ["hint2", !three],
+                          ["hint3", three], ["lg-w3", three]]) $(id).style.display = on ? "" : "none";
+  document.querySelector('#edit button[data-v="2"]').style.display = three ? "" : "none";
+  $("ptitle").innerHTML = three
+    ? "Server weights, <i>w</i><sub>1</sub>, <i>w</i><sub>2</sub>, <i>w</i><sub>3</sub> in 3D"
+    : "Server weights, <i>w</i><sub>1</sub> against <i>w</i><sub>2</sub>";
+  drawDelta();
+  if (three) { $("zr").hidden = true; drawSpace(); } else drawPlane();
+  table();
+  $("tval").textContent = `t = ${state.i}`;
+  $("tval2").textContent = state.i;
+}
+function update() { simulate(); render(); }
+function setRound(i) {
+  state.i = clamp(i, 0, state.T); $("t").value = state.i; render();
+}
+function syncSeg(id) {
+  const key = id;
+  $(id).querySelectorAll("button").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
+}
+function seg(id, onset) {
+  $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+    state[id] = b.dataset.v; syncSeg(id); if (onset) onset(); update();
+  });
+  syncSeg(id);
+}
+seg("dim", () => { if (state.dim === "2" && state.edit === "2") { state.edit = "0"; syncSeg("edit"); } });
+seg("preset", () => applyPreset(state.preset));
+seg("edit");
+seg("trail");
+seg("scale", () => { state.zoom = null; });
+state.theme = document.documentElement.dataset.theme
+  || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+seg("theme", () => { document.documentElement.dataset.theme = state.theme; });
+
+const PARAMS = {
+  mu:   {get: v => v, fmt: v => v.toFixed(2)},
+  beta: {get: v => v, fmt: v => v.toFixed(2)},
+  eta:  {get: v => 10 ** v, fmt: v => v >= 0.1 ? v.toFixed(2) : v.toPrecision(2)},
+  b1:   {get: v => v, fmt: v => v.toFixed(2)},
+  b2:   {get: v => v, fmt: v => v.toFixed(3)},
+  tau:  {get: v => 10 ** v, fmt: v => v.toExponential(0)},
+};
+for (const [k, {get, fmt}] of Object.entries(PARAMS)) {
+  const inp = $(k), sync = () => { state.p[k] = get(+inp.value); $(`${k}-o`).textContent = fmt(state.p[k]); };
+  inp.oninput = () => { sync(); update(); };
+  sync();
+}
+$("T").onchange = e => {
+  const T = clamp(Math.round(+e.target.value) || 40, 5, 200);
+  e.target.value = T;
+  if (state.preset) { state.T = T; applyPreset(state.preset); } else resize(T);
+  $("t").max = T; update(); setRound(Math.min(state.i, T));
+};
+$("t").oninput = e => setRound(+e.target.value);
+$("play").onclick = () => {
+  if (state.playing) { clearInterval(state.playing); state.playing = null; $("play").innerHTML = "&#9654;"; return; }
+  if (state.i >= state.T) state.i = 0;
+  $("play").innerHTML = "&#10074;&#10074;";
+  state.playing = setInterval(() => {
+    if (state.i >= state.T) { $("play").click(); return; }
+    setRound(state.i + 1);
+  }, Math.max(25, 4000 / state.T));
+};
+
+applyPreset(state.preset);
+$("t").max = state.T;
+legend();
+simulate();
+setRound(state.T);
+</script>
+</body>
+</html>

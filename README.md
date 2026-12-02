@@ -18,8 +18,8 @@ Starter code for the **AI for Trustworthy Decision Making** project. It gives yo
 
 Everything is tested with **Flower 1.41**, PyTorch 2.14 and MONAI 1.6 on Python 3.12.
 
-**Start here: [the Dirichlet explorer](dirichlet_explorer.html).**
-Download the repository (or just this file) and open `dirichlet_explorer.html` in a browser: no installation needed.
+**Start here: [the Dirichlet explorer](docs/visualisations/dirichlet_explorer.html).**
+Download the repository (or just this file) and open `docs/visualisations/dirichlet_explorer.html` in a browser: no installation needed.
 Choose the number of concentration parameters α, move each one, and see how the Dirichlet distribution changes in 3D, and what it means for the way a dataset is split between federated clients ([tutorial 3](docs/03_biased_data_splits.md)).
 
 ---
@@ -131,7 +131,6 @@ git history.
 ```text
 AITDM_FLOWER_PROJECT_TUTORIAL/
 ├── README.md                    <- you are here
-├── dirichlet_explorer.html      <- interactive 3D Dirichlet distribution (open it in a browser)
 ├── Local/
 │   ├── Linux/                   <- tutorials 1 and 2 for your own machine (Linux, macOS)
 │   └── Wsl/                     <- Windows / WSL2: setup and what differs from Linux
@@ -172,6 +171,7 @@ AITDM_FLOWER_PROJECT_TUTORIAL/
 │       ├── client_app.py        <- ClientApp: local training & evaluation (+ optional attacker)
 │       └── server_app.py        <- ServerApp: aggregation strategy, DP, global evaluation
 ├── docs/                        <- tutorials 3 to 6 (the same on every system) + figures
+│   └── visualisations/          <- interactive pages, open them in a browser: dirichlet_explorer.html, dp_noise_explorer.html, ...
 ├── tests/                       <- unit tests, link checker, end-to-end smoke test (run by the CI)
 ├── .github/workflows/ci.yml     <- GitHub Actions: lint, links, tests, smoke test
 ├── data/        (git-ignored)   <- raw downloads and generated partitions (on fep: a link to ~/AITDM_Project/data)

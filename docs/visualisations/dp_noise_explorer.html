@@ -1,0 +1,544 @@
+<!doctype html>
+<!--
+  DP noise explorer for the AITDM FL starter (tutorial 4, section 5: central differential privacy).
+  Open by double-click (file://). No external files: everything is drawn on <canvas> / inline SVG.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DP noise explorer: when does the noise average out?</title>
+<style>
+:root {
+  --bg: #f9f9f9; --panel: #ffffff; --text: #191919; --muted: #666666; --border: #e2e2de;
+  --grid: #ececea; --accent: #257de0; --accent-text: #ffffff;
+  --neg: #257de0; --mid: #efefef; --pos: #ec4647;
+  --central: #257de0; --local: #f47230; --ref: #666666;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0b0b; --panel: #191919; --text: #efefef; --muted: #9c9c9c; --border: #2e2e2e;
+    --grid: #262626; --accent: #338ced; --accent-text: #0b0b0b;
+    --neg: #338ced; --mid: #383838; --pos: #eb6263;
+    --central: #338ced; --local: #e76624; --ref: #9c9c9c;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 1400px; margin: 0 auto; padding: 16px; }
+header h1 { font-size: 1.5rem; margin: 0 0 4px; }
+header p { margin: 0; color: var(--muted); max-width: 70em; }
+h2 { font-size: 1.1rem; margin: 0 0 8px; }
+h3 { font-size: 0.95rem; margin: 12px 0 6px; }
+a { color: var(--accent); }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.88em; }
+.layout { display: grid; gap: 16px; margin-top: 16px; grid-template-columns: 1fr; }
+@media (min-width: 980px) { .layout { grid-template-columns: 310px minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+.ctl { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em; gap: 4px 8px; align-items: center; margin: 10px 0 2px; }
+.ctl label { grid-column: 1 / -1; font-size: 0.9rem; }
+.ctl input[type="range"] { width: 100%; accent-color: var(--accent); }
+.ctl output { text-align: right; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 0; }
+.seg { display: flex; gap: 0; margin: 6px 0; }
+.seg button { flex: 1; border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+button { font: inherit; font-size: 0.85rem; padding: 5px 10px; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+button:hover { border-color: var(--accent); }
+button[aria-pressed="true"], button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select, input[type="number"] { padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.9rem; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.map figure { margin: 0; }
+.map canvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--border); border-radius: 4px; display: block; }
+.map figcaption { font-size: 0.85rem; margin-top: 4px; }
+.map figcaption b { display: block; }
+.map figcaption span { color: var(--muted); }
+.clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.clients canvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--border); border-radius: 4px; display: block; }
+.clients div { font-size: 0.75rem; color: var(--muted); text-align: center; }
+.legendbar { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); margin: 8px 0 0; }
+.legendbar canvas { width: 180px; height: 10px; border-radius: 2px; }
+.kv { display: grid; grid-template-columns: auto auto; gap: 3px 14px; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; }
+.reading { font-size: 0.95rem; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 4px; margin: 10px 0; }
+.two { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 1000px) { .two { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+.section { margin-top: 16px; }
+.formula { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 1.02rem; background: var(--bg); padding: 6px 10px; border-radius: 4px; margin: 6px 0; overflow-x: auto; white-space: nowrap; }
+#chart { width: 100%; height: 300px; display: block; }
+#chart text { fill: var(--muted); font-size: 11px; }
+#chart .lbl { font-size: 12px; fill: var(--text); }
+.tip { position: fixed; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 0.8rem; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; z-index: 10; }
+.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.sw.dash { background: repeating-linear-gradient(90deg, var(--ref) 0 4px, transparent 4px 7px) !important; }
+table { border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>DP noise explorer: when does the noise average out?</h1>
+  <p>Each picture below is a <b>model update drawn as a weight map</b>: one pixel per weight, blue = negative, red = positive.
+    Change the noise multiplier σ, the number of clients K and the clipping norm C, and watch whether the pattern the clients agree on
+    survives the Gaussian noise that differential privacy adds.
+    Tutorial: <a href="../04_aggregation_strategies.md#5-privacy-central-differential-privacy">Aggregation strategies, section 5</a>.</p>
+</header>
+
+<div class="layout">
+  <section class="card" aria-label="Controls">
+    <h2>Parameters</h2>
+
+    <div class="seg" role="group" aria-label="Where the noise is added">
+      <button type="button" id="modeCentral" aria-pressed="true">Central DP (this repo)</button>
+      <button type="button" id="modeLocal" aria-pressed="false">Noise on every client</button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+
+    <div class="ctl">
+      <label for="sigma">σ, noise multiplier (<code>dp-noise-multiplier</code>)</label>
+      <input type="range" id="sigma" min="0" max="300" step="1" value="100">
+      <output id="sigmaOut" for="sigma"></output>
+    </div>
+    <div class="ctl">
+      <label for="kSl">K, clients averaged per round (log scale)</label>
+      <input type="range" id="kSl" min="0" max="1000" step="1" value="175">
+      <output id="kOut" for="kSl"></output>
+    </div>
+    <div class="ctl">
+      <label for="clip">C, clipping norm (<code>dp-clipping-norm</code>)</label>
+      <input type="range" id="clip" min="5" max="300" step="5" value="100">
+      <output id="clipOut" for="clip"></output>
+    </div>
+    <p class="hint">Every raw client update has norm ≈ 1 here, so C &lt; 1 shrinks the updates, C &gt; 1 leaves them untouched (but the noise still grows with C).</p>
+    <div class="ctl">
+      <label for="dis">How much the clients disagree (non-IID drift)</label>
+      <input type="range" id="dis" min="0" max="95" step="5" value="60">
+      <output id="disOut" for="dis"></output>
+    </div>
+    <div class="row">
+      <label for="side">Weights d</label>
+      <select id="side">
+        <option value="16">16 × 16 = 256</option>
+        <option value="32" selected>32 × 32 = 1 024</option>
+        <option value="64">64 × 64 = 4 096</option>
+        <option value="128">128 × 128 = 16 384</option>
+      </select>
+    </div>
+
+    <h3>Privacy budget</h3>
+    <div class="ctl">
+      <label for="rounds">T, rounds (releases)</label>
+      <input type="range" id="rounds" min="1" max="200" step="1" value="5">
+      <output id="roundsOut" for="rounds"></output>
+    </div>
+    <div class="row">
+      <label for="delta">δ</label>
+      <select id="delta">
+        <option value="1e-3">10⁻³</option>
+        <option value="1e-5" selected>10⁻⁵ (repo default)</option>
+        <option value="1e-7">10⁻⁷</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <button type="button" class="primary" id="redraw">New noise draw</button>
+      <button type="button" id="preset">Repo setup (σ=1, K=5, C=1)</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Weight maps">
+    <h2>One aggregation round, seen as weight maps</h2>
+    <div class="maps">
+      <div class="map"><figure>
+        <canvas id="cTrue" width="32" height="32" role="img" aria-label="Mean of the clipped client updates, without noise"></canvas>
+        <figcaption><b>① Mean of the clipped updates</b><span>what FedAvg would apply without DP</span></figcaption>
+      </figure></div>
+      <div class="map"><figure>
+        <canvas id="cNoise" width="32" height="32" role="img" aria-label="Noise that ends up in the aggregate"></canvas>
+        <figcaption><b>② Noise left in the average</b><span id="noiseCap"></span></figcaption>
+      </figure></div>
+      <div class="map"><figure>
+        <canvas id="cOut" width="32" height="32" role="img" aria-label="Noisy aggregate the server publishes"></canvas>
+        <figcaption><b>③ = ① + ②, what the server publishes</b><span>added to w<sub>t</sub> and sent to every client</span></figcaption>
+      </figure></div>
+    </div>
+    <div class="legendbar"><span id="lgMin"></span><canvas id="cLegend" width="180" height="1" aria-hidden="true"></canvas><span id="lgMax"></span>
+      <span>· same colour scale in all maps, values beyond it saturate · hover a pixel to read it</span></div>
+
+    <div class="reading" id="reading" aria-live="polite"></div>
+
+    <h3 id="clientsTitle"></h3>
+    <div class="clients" id="clients"></div>
+  </section>
+</div>
+
+<section class="card section" aria-label="Numbers and chart">
+  <div class="two">
+    <div>
+      <h2>Noise per weight against K</h2>
+      <svg id="chart" role="img" aria-label="Standard deviation of the noise per weight as a function of the number of clients, for central DP and for noise on every client"></svg>
+      <p class="hint">
+        <span class="sw" style="background:var(--central)"></span>central DP: σC / K
+        &nbsp; <span class="sw" style="background:var(--local)"></span>noise on every client: σC / √K
+        &nbsp; <span class="sw dash"></span>typical size of one weight of ① (‖①‖ / √d)
+        &nbsp; · dot = current K. Where a line drops below the dashed one, the pattern starts to show through.
+      </p>
+    </div>
+    <div>
+      <h2>Numbers for this setting</h2>
+      <dl class="kv" id="kv"></dl>
+      <div class="reading" id="epsReading"></div>
+    </div>
+  </div>
+</section>
+
+<section class="card section" aria-label="Why the noise averages out">
+  <h2>Why averaging makes the noise cancel out (and why it is not enough with 5 clients)</h2>
+  <div class="two">
+    <div>
+      <p><b>Averaging independent noise.</b> If K clients each add their own noise with standard deviation s to the same weight,
+        the noises are independent and have mean 0, so in the average they partly cancel: the variances add up, the standard deviations do not.</p>
+      <div class="formula">Var[(ξ<sub>1</sub> + … + ξ<sub>K</sub>) / K] = K·s² / K² = s² / K &nbsp;⇒&nbsp; std = s / √K</div>
+      <p>With noise on every client, s = σC (each client must hide its own update of norm ≤ C), so the average keeps <b>σC / √K</b> per weight.
+        The clients' signal does not cancel, because they agree on it: the mean of the shared pattern is the pattern.</p>
+      <p><b>Central DP is better: 1/K instead of 1/√K.</b> In this repo the server adds the noise <i>once</i>, to the mean.
+        One client can move the mean by at most C / K (its clipped update, divided by K), so noise with std σ·C/K is enough to hide it, with the same σ and hence the same ε.
+        The price is trust: the server sees the clean clipped updates (the thumbnails above are noise-free in that mode).</p>
+    </div>
+    <div>
+      <p><b>The signal is spread over d weights, the noise is not.</b> The mean update has norm at most C, so a typical weight of it is about C/√d,
+        while every weight gets its own noise sample. The pattern is visible when, per weight,</p>
+      <div class="formula">C / √d ≳ σC / K &nbsp;⇔&nbsp; K ≳ σ√d &nbsp;(central) &nbsp;&nbsp;&nbsp; K ≳ σ²d &nbsp;(noise on every client)</div>
+      <p>For our CNN (d ≈ 54 000, √d ≈ 233) and σ = 1, central DP needs a few hundred clients per round before the noise per weight
+        is smaller than the signal per weight; noise on every client would need tens of thousands. With K = 5 the published model is mostly noise, which is the
+        <a href="../04_aggregation_strategies.md#privacy-utility-table">privacy–utility table</a> in the tutorial.</p>
+      <p class="hint">A noisy step is still useful on average (the noise has mean 0 and later rounds partly undo it), which is why training survives a ratio somewhat above 1; but every round adds fresh noise and spends more ε.</p>
+    </div>
+  </div>
+</section>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+  // ---------- seeded RNG (sfc32 seeded by splitmix32) + Box-Muller ----------
+  function makeRng(seed) {
+    var s = seed >>> 0;
+    function sm() { s = (s + 0x9e3779b9) | 0; var z = s; z = Math.imul(z ^ (z >>> 16), 0x85ebca6b); z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35); return (z ^ (z >>> 16)) >>> 0; }
+    var a = sm(), b = sm(), c = sm(), d = sm(), spare = null;
+    function u32() { a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0; var t = (a + b) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); d = (d + 1) | 0; t = (t + d) | 0; c = (c + t) | 0; return t >>> 0; }
+    for (var i = 0; i < 12; i++) u32();
+    function unif() { return (u32() + 0.5) / 4294967296; }
+    return { normal: function () {
+      if (spare !== null) { var r = spare; spare = null; return r; }
+      var m = Math.sqrt(-2 * Math.log(unif())), th = 2 * Math.PI * unif();
+      spare = m * Math.sin(th); return m * Math.cos(th);
+    } };
+  }
+
+  // ---------- vectors ----------
+  function norm(v) { var s = 0; for (var i = 0; i < v.length; i++) s += v[i] * v[i]; return Math.sqrt(s); }
+  function scale(v, f) { var o = new Float64Array(v.length); for (var i = 0; i < v.length; i++) o[i] = v[i] * f; return o; }
+  function gaussVec(rng, n, sd) { var o = new Float64Array(n); for (var i = 0; i < n; i++) o[i] = rng.normal() * sd; return o; }
+  // Smooth random field: white noise blurred by 3 box passes, then scaled to unit norm.
+  function smoothField(rng, side) {
+    var n = side * side, f = gaussVec(rng, n, 1), r = Math.max(1, Math.round(side / 10)), t = new Float64Array(n);
+    for (var pass = 0; pass < 3; pass++) {
+      for (var y = 0; y < side; y++) for (var x = 0; x < side; x++) {
+        var s = 0, c = 0;
+        for (var dx = -r; dx <= r; dx++) { var xx = (x + dx + side) % side; s += f[y * side + xx]; c++; }
+        t[y * side + x] = s / c;
+      }
+      for (y = 0; y < side; y++) for (x = 0; x < side; x++) {
+        s = 0; c = 0;
+        for (var dy = -r; dy <= r; dy++) { var yy = (y + dy + side) % side; s += t[yy * side + x]; c++; }
+        f[y * side + x] = s / c;
+      }
+    }
+    return scale(f, 1 / norm(f));
+  }
+  // The direction all clients agree on: a Gabor-like "filter" (centre-surround ring + an oriented edge), unit norm.
+  function sharedPattern(side) {
+    var o = new Float64Array(side * side);
+    for (var y = 0; y < side; y++) for (var x = 0; x < side; x++) {
+      var u = (x + 0.5) / side * 2 - 1, v = (y + 0.5) / side * 2 - 1, r = Math.sqrt(u * u + v * v);
+      o[y * side + x] = Math.cos(5 * r) * Math.exp(-2.2 * r * r) + 0.6 * Math.sin(4 * (u + v)) * Math.exp(-3 * r * r);
+    }
+    return scale(o, 1 / norm(o));
+  }
+
+  // ---------- (eps, delta) from RDP, same as Flower's RdpAccountant (Google dp_accounting) ----------
+  // Gaussian mechanism, sensitivity / std = 1/sigma: RDP of order a is a / (2 sigma^2) per release; T releases add up.
+  // Conversion (Canonne-Kamath-Steinke 2020, Prop. 12): eps = rdp + ln(1 - 1/a) - ln(delta * a) / (a - 1), minimised over the orders.
+  var ORDERS = (function () { var o = [], i; for (i = 11; i <= 109; i++) o.push(i / 10); for (i = 11; i <= 63; i++) o.push(i); return o.concat([128, 256, 512, 1024]); })();
+  function epsilon(sigma, T, delta) {
+    if (sigma <= 0) return { eps: Infinity, a: null };
+    var best = Infinity, ba = null;
+    ORDERS.forEach(function (a) {
+      var rdp = T * a / (2 * sigma * sigma);
+      var e = rdp + Math.log1p(-1 / a) - Math.log(delta * a) / (a - 1);
+      if (e < best) { best = e; ba = a; }
+    });
+    return { eps: Math.max(0, best), a: ba };
+  }
+
+  // ---------- state ----------
+  var st = { mode: "central", sigma: 1, K: 5, C: 1, dis: 0.6, side: 32, T: 5, delta: 1e-5, seed: 1 };
+  var K_MAX = 10000, SHOW = 8;
+  function sliderToK(v) { return Math.max(1, Math.round(Math.pow(10, v / 1000 * Math.log10(K_MAX)))); }
+  function kToSlider(k) { return Math.round(Math.log10(k) / Math.log10(K_MAX) * 1000); }
+  function fmt(v, p) {
+    if (!isFinite(v)) return "∞";
+    if (v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5)) return v.toExponential(2);
+    return Number(v.toPrecision(p || 3)).toString();
+  }
+
+  // ---------- one simulated round ----------
+  // Client k's raw update: cos(th) * pattern + sin(th) * own smooth drift field, norm ~ 1, then clipped to C.
+  // The first SHOW clients are built explicitly (thumbnails). The other K - SHOW are only needed through their sum:
+  // a sum of m independent unit fields has the distribution of sqrt(m) * one field, and every one of them is
+  // clipped by the same factor min(1, C) since its norm is ~1, so one draw stands in for all of them exactly in distribution.
+  function simulate() {
+    var side = st.side, d = side * side, K = st.K, C = st.C, sg = st.sigma;
+    var rng = makeRng(st.seed * 7919 + side);
+    var pat = sharedPattern(side), th = Math.asin(st.dis), ca = Math.cos(th), sa = Math.sin(th);
+    var sum = new Float64Array(d), noiseSum = new Float64Array(d), shown = [], m = Math.min(K, SHOW), i, k;
+    var local = st.mode === "local" && sg > 0, localSd = sg * C;   // noise every client adds in "local" mode
+    for (k = 0; k < m; k++) {
+      var h = smoothField(rng, side), u = new Float64Array(d);
+      for (i = 0; i < d; i++) u[i] = ca * pat[i] + sa * h[i];
+      var f = Math.min(1, C / norm(u));
+      for (i = 0; i < d; i++) { u[i] *= f; sum[i] += u[i]; }
+      var sent = u;
+      if (local) {
+        sent = new Float64Array(d);
+        for (i = 0; i < d; i++) { var z = rng.normal() * localSd; noiseSum[i] += z; sent[i] = u[i] + z; }
+      }
+      shown.push(sent);
+    }
+    if (K > m) {
+      var rest = smoothField(rng, side), fr = Math.min(1, C), sq = Math.sqrt(K - m);
+      for (i = 0; i < d; i++) {
+        sum[i] += fr * ((K - m) * ca * pat[i] + sq * sa * rest[i]);
+        if (local) noiseSum[i] += rng.normal() * localSd * sq;   // sum of K - m independent N(0, (sigma C)^2)
+      }
+    }
+    var mean = scale(sum, 1 / K);
+    var noiseSd = st.mode === "central" ? sg * C / K : sg * C / Math.sqrt(K);
+    var noise = local ? scale(noiseSum, 1 / K) : gaussVec(rng, d, noiseSd);
+    var out = new Float64Array(d);
+    for (i = 0; i < d; i++) out[i] = mean[i] + noise[i];
+    return { mean: mean, noise: noise, out: out, shown: shown, noiseSd: noiseSd, d: d };
+  }
+
+  // ---------- drawing ----------
+  function hexRgb(h) { h = h.replace("#", ""); if (h.length === 3) h = h.replace(/(.)/g, "$1$1"); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+  function colorFn() {
+    var n = hexRgb(cssVar("--neg")), z = hexRgb(cssVar("--mid")), p = hexRgb(cssVar("--pos"));
+    return function (t) {            // t in [-1, 1]
+      t = Math.max(-1, Math.min(1, t));
+      var a = t < 0 ? n : p, w = Math.abs(t);
+      return [z[0] + (a[0] - z[0]) * w, z[1] + (a[1] - z[1]) * w, z[2] + (a[2] - z[2]) * w];
+    };
+  }
+  function paint(canvas, v, side, vmax, col) {
+    canvas.width = side; canvas.height = side;
+    var ctx = canvas.getContext("2d"), img = ctx.createImageData(side, side);
+    for (var i = 0; i < side * side; i++) {
+      var c = col(v[i] / vmax);
+      img.data[4 * i] = c[0]; img.data[4 * i + 1] = c[1]; img.data[4 * i + 2] = c[2]; img.data[4 * i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    canvas._v = v; canvas._side = side;
+  }
+  function cosine(a, b) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i] * b[i]; return s / (norm(a) * norm(b) || 1); }
+
+  function render() {
+    var R = simulate(), side = st.side, col = colorFn();
+    var vmax = 0; for (var i = 0; i < R.d; i++) vmax = Math.max(vmax, Math.abs(R.mean[i]));
+    vmax = vmax || 1;
+    paint($("cTrue"), R.mean, side, vmax, col);
+    paint($("cNoise"), R.noise, side, vmax, col);
+    paint($("cOut"), R.out, side, vmax, col);
+    var lg = $("cLegend"), lv = new Float64Array(180); for (i = 0; i < 180; i++) lv[i] = (i / 179 * 2 - 1) * vmax;
+    lg.width = 180; lg.height = 1;
+    var lctx = lg.getContext("2d"), limg = lctx.createImageData(180, 1);
+    for (i = 0; i < 180; i++) { var c = col(lv[i] / vmax); limg.data[4 * i] = c[0]; limg.data[4 * i + 1] = c[1]; limg.data[4 * i + 2] = c[2]; limg.data[4 * i + 3] = 255; }
+    lctx.putImageData(limg, 0, 0);
+    $("lgMin").textContent = "−" + fmt(vmax); $("lgMax").textContent = "+" + fmt(vmax);
+
+    var central = st.mode === "central";
+    $("noiseCap").textContent = st.sigma === 0 ? "σ = 0: no noise" :
+      (central ? "one draw, std σC/K = " : "average of K client noises, std σC/√K = ") + fmt(R.noiseSd) + " per weight";
+
+    // client thumbnails
+    var box = $("clients"); box.innerHTML = "";
+    R.shown.forEach(function (v, k) {
+      var wrap = document.createElement("div"), cv = document.createElement("canvas");
+      cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "update sent by client " + (k + 1));
+      wrap.appendChild(cv); wrap.appendChild(document.createTextNode("client " + (k + 1)));
+      box.appendChild(wrap); paint(cv, v, side, vmax, col); attachTip(cv);
+    });
+    if (st.K > SHOW) { var more = document.createElement("div"); more.textContent = "… and " + (st.K - SHOW).toLocaleString() + " more"; more.style.alignSelf = "center"; box.appendChild(more); }
+    $("clientsTitle").textContent = central
+      ? "What the clients send: clean clipped updates (the server must be trusted)"
+      : "What the clients send: clipped update + their own noise N(0, (σC)²), each one unreadable alone";
+
+    // numbers
+    var sigNorm = norm(R.mean), noiseNorm = R.noiseSd * Math.sqrt(R.d), perW = sigNorm / Math.sqrt(R.d);
+    var cos = cosine(R.out, R.mean), ratio = noiseNorm / (sigNorm || 1e-12);
+    var cosExp = 1 / Math.sqrt(1 + ratio * ratio);
+    var e = epsilon(st.sigma, st.T, st.delta);
+    // K for which the noise norm equals the signal norm (ratio 1), with the signal norm as now
+    var base = st.sigma * st.C * Math.sqrt(R.d) / (sigNorm || 1e-12);
+    var kNeed = central ? base : base * base;
+    var rows = [
+      ["noise std per weight", fmt(R.noiseSd)],
+      ["typical |weight| of ①  (‖①‖/√d)", fmt(perW)],
+      ["‖①‖ mean update", fmt(sigNorm)],
+      ["‖②‖ noise ≈ std·√d", fmt(noiseNorm)],
+      ["noise / signal (‖②‖/‖①‖)", fmt(ratio)],
+      ["cos(③, ①) measured", fmt(cos)],
+      ["cos expected 1/√(1+ratio²)", fmt(cosExp)],
+      ["K for noise = signal", st.sigma ? "≈ " + Math.ceil(kNeed).toLocaleString() : "any"],
+      ["ε after T = " + st.T + " rounds", st.sigma ? fmt(e.eps, 4) : "∞ (no DP)"],
+      ["e^ε (odds factor)", st.sigma ? fmt(Math.exp(e.eps)) : "∞"]
+    ];
+    $("kv").innerHTML = rows.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + r[1] + "</dd>"; }).join("");
+
+    var read;
+    if (st.sigma === 0) read = "σ = 0: no noise, ③ is exactly ①. No privacy at all (ε = ∞).";
+    else if (ratio > 3) read = "The noise is " + fmt(ratio, 2) + "× longer than the update: ③ looks like static and points almost at random (cos ≈ " + fmt(cos, 2) + "). This round mostly damages the model.";
+    else if (ratio > 1) read = "Noise and update are of the same order (ratio " + fmt(ratio, 2) + "): the pattern is faintly visible in ③. Training creeps forward, slowly.";
+    else if (ratio > 0.3) read = "The pattern is clearly visible in ③ (cos ≈ " + fmt(cos, 2) + "): the noise is averaged down enough for useful training.";
+    else read = "The noise is negligible (ratio " + fmt(ratio, 2) + "): ③ ≈ ①. Privacy now costs almost no accuracy in this round.";
+    if (st.sigma && st.C > 1) read += " Note: C > 1 does not make the updates longer here (they have norm ≈ 1), it only makes the noise σC/K larger.";
+    $("reading").textContent = read;
+
+    $("epsReading").innerHTML = st.sigma === 0 ? "No noise, no guarantee." :
+      "ε = " + fmt(e.eps, 4) + " at δ = " + st.delta.toExponential(0) + " (optimal Rényi order α = " + e.a + "). " +
+      "ε depends only on σ, T and δ: <b>not on K, C or d</b>. K and C change how much noise lands on each weight, but the noise is always σ times the largest possible influence of one client, so the guarantee stays the same. " +
+      (central ? "" : "With noise on every client each client gets this ε even against the server, at the cost of √K times more noise in the average.");
+    drawChart(perW);
+  }
+
+  // ---------- chart: noise std per weight vs K (log-log) ----------
+  var chartState = null;
+  function drawChart(perW) {
+    var svg = $("chart"), W = svg.clientWidth || 600, H = svg.clientHeight || 300;
+    var m = { l: 56, r: 92, t: 10, b: 36 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    var sC = st.sigma * st.C;
+    var ys = [perW];
+    if (sC > 0) ys.push(sC, sC / K_MAX);
+    var yLo = Math.pow(10, Math.floor(Math.log10(Math.min.apply(null, ys)))), yHi = Math.pow(10, Math.ceil(Math.log10(Math.max.apply(null, ys))));
+    if (yHi / yLo < 100) yLo = yHi / 100;
+    var lx = function (k) { return m.l + Math.log10(k) / Math.log10(K_MAX) * iw; };
+    var ly = function (v) { return m.t + (Math.log10(yHi) - Math.log10(Math.max(v, yLo))) / (Math.log10(yHi) - Math.log10(yLo)) * ih; };
+    var g = "", e;
+    for (e = Math.log10(yLo); e <= Math.log10(yHi) + 1e-9; e++) {
+      g += '<line x1="' + m.l + '" x2="' + (m.l + iw) + '" y1="' + ly(Math.pow(10, e)) + '" y2="' + ly(Math.pow(10, e)) + '" stroke="var(--grid)"/>' +
+        '<text x="' + (m.l - 6) + '" y="' + (ly(Math.pow(10, e)) + 4) + '" text-anchor="end">1e' + e + "</text>";
+    }
+    [1, 10, 100, 1000, 10000].forEach(function (k) {
+      g += '<line x1="' + lx(k) + '" x2="' + lx(k) + '" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="var(--grid)"/>' +
+        '<text x="' + lx(k) + '" y="' + (m.t + ih + 16) + '" text-anchor="middle">' + k.toLocaleString() + "</text>";
+    });
+    g += '<text x="' + (m.l + iw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">K, clients per round</text>';
+    g += '<text transform="translate(12,' + (m.t + ih / 2) + ') rotate(-90)" text-anchor="middle">std per weight</text>';
+    function path(f) { var d = ""; for (var j = 0; j <= 80; j++) { var k = Math.pow(K_MAX, j / 80); d += (j ? "L" : "M") + lx(k).toFixed(1) + "," + ly(f(k)).toFixed(1); } return d; }
+    var yr = ly(perW);
+    g += '<line x1="' + m.l + '" x2="' + (m.l + iw) + '" y1="' + yr + '" y2="' + yr + '" stroke="var(--ref)" stroke-width="1.5" stroke-dasharray="4 3"/>';
+    g += '<text class="lbl" x="' + (m.l + iw + 6) + '" y="' + (yr + 4) + '">signal</text>';
+    if (sC > 0) {
+      g += '<path d="' + path(function (k) { return sC / k; }) + '" fill="none" stroke="var(--central)" stroke-width="2"/>';
+      g += '<path d="' + path(function (k) { return sC / Math.sqrt(k); }) + '" fill="none" stroke="var(--local)" stroke-width="2"/>';
+      g += '<text class="lbl" x="' + (m.l + iw + 6) + '" y="' + (ly(sC / K_MAX) + 4) + '">σC/K</text>';
+      g += '<text class="lbl" x="' + (m.l + iw + 6) + '" y="' + (ly(sC / Math.sqrt(K_MAX)) + 4) + '">σC/√K</text>';
+      var cur = st.mode === "central" ? sC / st.K : sC / Math.sqrt(st.K);
+      g += '<circle cx="' + lx(st.K) + '" cy="' + ly(cur) + '" r="5" fill="' + (st.mode === "central" ? "var(--central)" : "var(--local)") + '" stroke="var(--panel)" stroke-width="2"/>';
+    }
+    g += '<line id="xh" y1="' + m.t + '" y2="' + (m.t + ih) + '" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>';
+    g += '<rect id="hit" x="' + m.l + '" y="' + m.t + '" width="' + iw + '" height="' + ih + '" fill="transparent"/>';
+    svg.innerHTML = g;
+    chartState = { lx: lx, m: m, iw: iw, sC: sC, perW: perW };
+    var hit = svg.querySelector("#hit"), xh = svg.querySelector("#xh");
+    hit.addEventListener("mousemove", function (ev) {
+      var r = svg.getBoundingClientRect(), x = ev.clientX - r.left;
+      var k = Math.max(1, Math.round(Math.pow(K_MAX, (x - m.l) / iw)));
+      xh.setAttribute("x1", lx(k)); xh.setAttribute("x2", lx(k)); xh.setAttribute("visibility", "visible");
+      showTip(ev, "K = " + k.toLocaleString() +
+        (sC > 0 ? "<br><span class='sw' style='background:var(--central)'></span>central " + fmt(sC / k) +
+          "<br><span class='sw' style='background:var(--local)'></span>every client " + fmt(sC / Math.sqrt(k)) : "<br>σ = 0: no noise") +
+        "<br><span class='sw dash'></span>signal " + fmt(perW));
+    });
+    hit.addEventListener("mouseleave", function () { xh.setAttribute("visibility", "hidden"); hideTip(); });
+  }
+
+  // ---------- tooltip ----------
+  var tip = $("tip");
+  function showTip(ev, html) { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = (ev.clientX + 14) + "px"; tip.style.top = (ev.clientY + 14) + "px"; }
+  function hideTip() { tip.style.display = "none"; }
+  function attachTip(cv) {
+    cv.addEventListener("mousemove", function (ev) {
+      var r = cv.getBoundingClientRect(), s = cv._side;
+      var x = Math.min(s - 1, Math.floor((ev.clientX - r.left) / r.width * s)), y = Math.min(s - 1, Math.floor((ev.clientY - r.top) / r.height * s));
+      showTip(ev, "weight (" + x + ", " + y + ") = " + fmt(cv._v[y * s + x]));
+    });
+    cv.addEventListener("mouseleave", hideTip);
+  }
+  ["cTrue", "cNoise", "cOut"].forEach(function (id) { attachTip($(id)); });
+
+  // ---------- wiring ----------
+  function syncOutputs() {
+    $("sigmaOut").textContent = st.sigma.toFixed(2);
+    $("kOut").textContent = st.K.toLocaleString();
+    $("clipOut").textContent = st.C.toFixed(2);
+    $("disOut").textContent = st.dis.toFixed(2);
+    $("roundsOut").textContent = st.T;
+    $("modeCentral").setAttribute("aria-pressed", st.mode === "central");
+    $("modeLocal").setAttribute("aria-pressed", st.mode === "local");
+    $("modeHint").textContent = st.mode === "central"
+      ? "DifferentialPrivacyServerSideFixedClipping: the server clips, averages, then adds one noise vector N(0, (σC/K)²) to the mean."
+      : "For comparison (local / client-side DP): every client adds N(0, (σC)²) to its own clipped update before sending it.";
+  }
+  var pend = null;
+  function update() { syncOutputs(); if (pend) cancelAnimationFrame(pend); pend = requestAnimationFrame(function () { pend = null; render(); }); }
+  $("sigma").addEventListener("input", function () { st.sigma = +this.value / 100; update(); });
+  $("kSl").addEventListener("input", function () { st.K = sliderToK(+this.value); update(); });
+  $("clip").addEventListener("input", function () { st.C = +this.value / 100; update(); });
+  $("dis").addEventListener("input", function () { st.dis = +this.value / 100; update(); });
+  $("rounds").addEventListener("input", function () { st.T = +this.value; update(); });
+  $("delta").addEventListener("change", function () { st.delta = +this.value; update(); });
+  $("side").addEventListener("change", function () { st.side = +this.value; update(); });
+  $("modeCentral").addEventListener("click", function () { st.mode = "central"; update(); });
+  $("modeLocal").addEventListener("click", function () { st.mode = "local"; update(); });
+  $("redraw").addEventListener("click", function () { st.seed++; update(); });
+  $("preset").addEventListener("click", function () {
+    st.sigma = 1; st.K = 5; st.C = 1; st.T = 5; st.delta = 1e-5; st.mode = "central";
+    $("sigma").value = 100; $("kSl").value = kToSlider(5); $("clip").value = 100; $("rounds").value = 5; $("delta").value = "1e-5";
+    update();
+  });
+  if (window.matchMedia) {
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", update);
+  }
+  var rT = null;
+  window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(update, 150); });
+  st.K = sliderToK(+$("kSl").value);
+  update();
+})();
+</script>
+</body>
+</html>
